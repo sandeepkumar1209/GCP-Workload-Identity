@@ -1,0 +1,62 @@
+name: Provision GCP VM with Terraform and WIF
+
+on:
+  workflow_dispatch:
+    inputs:
+        action:
+            description: 'Action to perform'
+            required: true
+            default: 'apply'
+            type: choice
+            options:
+              - plan
+              - apply
+              - destroy
+
+env:
+  GCP_PROJECT_ID: "sacred-result-511606-j9"
+  TF_BACKEND_BUCKET: "demo_996"
+  TF_VAR_gcp_project_id: "sacred-result-511606-j9"
+  WIF_PROVIDER: "projects/49563138038/locations/global/workloadIdentityPools/github-actions-pool/providers/github-oidc-provider"
+  GCP_SA_EMAIL: "github-deploy-sa@sacred-result-511606-j9.iam.gserviceaccount.com"
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+    terraform:
+        runs-on: ubuntu-latest
+        steps:
+            - name: Checkout repository
+              uses: actions/checkout@v3
+
+            - name: Authenticate to GCP
+              id: 'auth'
+              uses: google-github-actions/auth@v3
+              with:
+                workload_identity_provider: ${{ env.WIF_PROVIDER }}
+                service_account_email: ${{ env.GCP_SA_EMAIL }}
+            
+            - name: Set up Terraform   
+              uses: hashicorp/setup-terraform@v3
+              with:
+                terraform_version: 1.9.8
+            
+            - name: Initialize Terraform with dynamic GCS backend
+              run: terraform init -input=false -backend-config="bucket=${{ env.TF_BACKEND_BUCKET }}"
+            
+            - name: Validate configuration
+              run: terraform validate
+            
+            - name: Terraform Plan
+              if: inputs.action == 'plan' || inputs.action == 'apply'
+              run: terraform plan -out=tfplan -input=false
+            
+            - name: Terraform Apply
+              if: inputs.action == 'apply'
+              run: terraform apply -input=false -auto-approve tfplan
+            
+            - name: Terraform Destroy
+              if: inputs.action == 'destroy'
+              run: terraform destroy -input=false -auto-approve
